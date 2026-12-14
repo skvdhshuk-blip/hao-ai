@@ -1,0 +1,7 @@
+/.gitattributes export-ignore
+/.github export-ignore
+/.gitignore export-ignore
+/tests export-ignore
+/composer.lock export-ignore
+# SSE events end with a blank line, including the final event.
+*.sse whitespace=-blank-at-eof
