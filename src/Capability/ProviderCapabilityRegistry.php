@@ -99,7 +99,7 @@ final class ProviderCapabilityRegistry
                     ],
                 ],
                 modelRules: [[
-                    'pattern' => '/^(?:deepseek-(?:r1|reasoner|v4-flash)|o[134](?:-|$)|gpt-5(?:[.\-]|$)|.*reasoning.*)/i',
+                    'pattern' => '/^(?:deepseek-(?:r1|reasoner|flash|v4-flash|v4-pro)|o[134](?:-|$)|gpt-5(?:[.\-]|$)|.*reasoning.*)/i',
                     'label' => 'chat-reasoning-model',
                     'capabilities' => [self::THINKING => CapabilityStatus::Supported],
                 ]],

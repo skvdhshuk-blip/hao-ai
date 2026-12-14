@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace HaoAi\Provider;
 
+use HaoAi\Model\DeepSeek;
 use HaoAi\Model\ProviderType;
 use Symfony\Component\HttpClient\HttpClient;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
@@ -61,6 +62,10 @@ final class TextCompletion
                 'messages' => [$user],
             ]],
         };
+        // Small summaries and titles reserve their output budget for visible text.
+        if ($type === ProviderType::OPENAI_CHAT && DeepSeek::isOfficial($settings->getBaseUrl())) {
+            $payload['thinking'] = ['type' => 'disabled'];
+        }
         $http = $this->httpClient ?? HttpClient::create(['timeout' => $this->timeoutSeconds]);
         $body = $http->request('POST', rtrim($settings->getBaseUrl(), '/').$path, [
             'headers' => RequestHeaders::mergeCustom($headers, RequestHeaders::sanitize($settings->getHeaders())),

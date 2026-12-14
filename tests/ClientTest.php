@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace HaoAi\Tests;
 
 use HaoAi\Client;
+use HaoAi\Model\DeepSeek;
+use HaoAi\Model\ModelCatalog;
 use HaoAi\ModelRequest;
 use HaoAi\Provider\ApiErrorException;
 use HaoAi\Provider\LlmProvider;
@@ -21,6 +23,57 @@ final class ClientTest extends TestCase
         yield ['anthropic', 'anthropic'];
         yield ['openai', 'openai-responses'];
         yield ['openai_chat', 'openai-chat'];
+        yield ['deepseek', 'openai-chat'];
+    }
+
+    public function test_deepseek_preserves_reasoning_across_tool_and_plain_turns_only_when_needed(): void
+    {
+        $responses = [
+            $this->fixture('openai-chat', 'thinking'),
+            $this->fixture('openai-chat', 'tool-call'),
+            $this->fixture('openai-chat', 'text-only'),
+        ];
+        $client = new Client('deepseek', DeepSeek::FLASH, 'test', baseUrl: DeepSeek::BASE_URL.'/v1',
+            httpClient: new MockHttpClient($responses));
+        $messages = [['role' => 'user', 'content' => 'Check the time']];
+        $tools = [['name' => 'get_time', 'description' => 'Clock', 'input_schema' => ['type' => 'object']]];
+        $messages[] = $client->complete(new ModelRequest($messages, tools: $tools))->message;
+        $messages[] = ['role' => 'user', 'content' => 'Use the clock'];
+        $messages[] = $client->complete(new ModelRequest($messages, tools: $tools))->message;
+        $messages[] = ['role' => 'user', 'content' => [
+            ['type' => 'tool_result', 'tool_use_id' => 'call_01', 'content' => '14:00'],
+        ]];
+        $client->complete(new ModelRequest($messages, tools: $tools));
+
+        $last = $responses[2];
+        self::assertSame('https://api.deepseek.com/v1/chat/completions', $last->getRequestUrl());
+        self::assertContains('Authorization: Bearer test', $last->getRequestOptions()['headers']);
+        $payload = json_decode($last->getRequestOptions()['body'], true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('deepseek-flash', $payload['model']);
+        self::assertSame('enabled', $payload['thinking']['type']);
+        self::assertSame('high', $payload['reasoning_effort']);
+        self::assertSame('check the contract', $payload['messages'][1]['reasoning_content']);
+        self::assertSame('call_01', $payload['messages'][3]['tool_calls'][0]['id']);
+        self::assertSame('call_01', $payload['messages'][4]['tool_call_id']);
+        self::assertSame(1_048_576, ModelCatalog::capabilitiesFor('openai_chat', DeepSeek::FLASH)->contextWindow);
+        self::assertTrue(ModelCatalog::capabilitiesFor('openai_chat', DeepSeek::FLASH)->supportsImages);
+        self::assertFalse(ModelCatalog::capabilitiesFor('openai_chat', DeepSeek::PRO)->supportsImages);
+
+        $response = $this->fixture('openai-chat', 'text-only');
+        $plain = new Client('deepseek', DeepSeek::PRO, 'test', maxTokens: 512, thinkingEnabled: false,
+            httpClient: new MockHttpClient([$response]));
+        $plain->complete(new ModelRequest(array_slice($messages, 0, 3)));
+        $payload = json_decode($response->getRequestOptions()['body'], true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('disabled', $payload['thinking']['type']);
+        self::assertSame(512, $payload['max_tokens']);
+        self::assertArrayNotHasKey('reasoning_effort', $payload);
+        self::assertArrayNotHasKey('reasoning_content', $payload['messages'][1]);
+    }
+
+    public function test_deepseek_cannot_route_a_key_to_another_host(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        new Client('deepseek', DeepSeek::FLASH, 'test', baseUrl: 'https://api.deepseek.com.example.org');
     }
 
     #[DataProvider('protocols')]

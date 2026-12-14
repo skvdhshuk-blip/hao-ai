@@ -8,7 +8,7 @@ namespace HaoAi\Provider;
 trait ChatMessageTranslator
 {
 
-    private function translateMessages(array $systemPrompt, array $messages): array
+    private function translateMessages(array $systemPrompt, array $messages, bool $replayReasoning): array
     {
         $out = [];
 
@@ -36,7 +36,7 @@ trait ChatMessageTranslator
             if ($role === 'user') {
                 $this->appendUserBlocks($out, $content);
             } elseif ($role === 'assistant') {
-                $this->appendAssistantBlocks($out, $content);
+                $this->appendAssistantBlocks($out, $content, $replayReasoning);
             }
         }
 
@@ -86,7 +86,7 @@ trait ChatMessageTranslator
         }
     }
 
-    private function appendAssistantBlocks(array &$out, array $content): void
+    private function appendAssistantBlocks(array &$out, array $content, bool $replayReasoning): void
     {
         $textParts = [];
         $reasoningParts = [];
@@ -137,10 +137,8 @@ trait ChatMessageTranslator
         if ($toolCalls !== []) {
             $message['tool_calls'] = $toolCalls;
         }
-        // DeepSeek requires reasoning_content to be replayed on tool-call turns,
-        // but replaying it on plain assistant turns only enlarges the fresh tail
-        // and delays prefix-cache hit-rate growth.
-        if ($reasoningParts !== [] && $toolCalls !== []) {
+        // With tools, DeepSeek also needs previous replies that did not call a tool.
+        if ($reasoningParts !== [] && ($toolCalls !== [] || $replayReasoning)) {
             $message['reasoning_content'] = implode('', $reasoningParts);
         }
 
@@ -229,10 +227,5 @@ trait ChatMessageTranslator
     private function isDeepSeekModel(): bool
     {
         return str_starts_with(strtolower($this->resolveModel()), 'deepseek-');
-    }
-
-    private function isDeepSeekV4Flash(): bool
-    {
-        return strtolower($this->resolveModel()) === 'deepseek-v4-flash';
     }
 }

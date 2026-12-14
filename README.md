@@ -33,9 +33,26 @@ echo $reply->usage->outputTokens, ' output tokens', PHP_EOL;
 | --- | --- | --- |
 | `anthropic` | `/v1/messages` | `ANTHROPIC_API_KEY` |
 | `openai` | `/v1/responses` | `OPENAI_API_KEY` |
+| `deepseek` | `/v1/chat/completions` at `https://api.deepseek.com` | `DEEPSEEK_API_KEY` |
 | `openai_chat` | `/v1/chat/completions` | The key for your chosen gateway |
 
 For a gateway pass its base URL without the endpoint suffix. Use a key scoped to that endpoint. Custom `headers` cannot replace the authentication headers. The client reads no settings files.
+
+## Official DeepSeek
+
+Since v0.2.1 the `deepseek` preset uses [DeepSeek's API](https://api-docs.deepseek.com/) directly. The application supplies a DeepSeek key. Both models support tools and a 1M context window. Use `deepseek-flash` for text and images or `deepseek-v4-pro` for text.
+
+```php
+$client = new HaoAi\Client(
+    provider: 'deepseek',
+    model: HaoAi\Model\DeepSeek::FLASH,
+    apiKey: (string) getenv('DEEPSEEK_API_KEY'),
+    maxTokens: 8192,
+);
+echo $client->complete('Suggest an index for this query.')->text;
+```
+
+[Thinking](https://api-docs.deepseek.com/guides/thinking_mode/) defaults to high for this preset. Set `thinkingEnabled: false` to disable it. A `thinkingBudget` below 4,000 selects low and 32,000 or more selects max. When using tools, keep each complete `$reply->message` in the next request, including replies that only returned text. The adapter restores the required reasoning fields.
 
 ## Stream a reply
 

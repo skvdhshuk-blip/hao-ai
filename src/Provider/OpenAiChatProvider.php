@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace HaoAi\Provider;
 
+use HaoAi\Model\DeepSeek;
 use HaoAi\Model\ProviderType;
 use HaoAi\Http\BoundedSseLineBuffer;
 
@@ -40,9 +41,11 @@ class OpenAiChatProvider extends StreamingProvider
      */
     public function buildPayload(array $systemPrompt, array $messages, array $tools): array
     {
+        $model = $this->resolveModel();
+        $deepSeek = DeepSeek::isV4($model);
         $payload = [
-            'model' => $this->resolveModel(),
-            'messages' => $this->translateMessages($systemPrompt, $messages),
+            'model' => $model,
+            'messages' => $this->translateMessages($systemPrompt, $messages, $deepSeek && $tools !== []),
             'stream' => true,
             'stream_options' => ['include_usage' => true],
             'max_tokens' => $this->resolveMaxTokens(),
@@ -53,7 +56,7 @@ class OpenAiChatProvider extends StreamingProvider
         }
 
         $thinkingEnabled = $this->resolveThinkingEnabled();
-        if ($this->isDeepSeekV4Flash()) {
+        if ($deepSeek) {
             $payload['thinking'] = ['type' => $thinkingEnabled ? 'enabled' : 'disabled'];
         }
 
@@ -61,8 +64,12 @@ class OpenAiChatProvider extends StreamingProvider
         // models that don't understand it simply ignore the field.
         if ($thinkingEnabled) {
             $budget = $this->resolveThinkingBudget();
-            if ($this->isDeepSeekV4Flash()) {
-                $payload['reasoning_effort'] = $budget >= 32000 ? 'max' : 'high';
+            if ($deepSeek) {
+                $payload['reasoning_effort'] = match (true) {
+                    $budget >= 32000 => 'max',
+                    $budget < 4000 => 'low',
+                    default => 'high',
+                };
             } else {
                 $payload['reasoning_effort'] = match (true) {
                     $budget >= 16000 => 'high',

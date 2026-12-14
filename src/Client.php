@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace HaoAi;
 
+use HaoAi\Model\DeepSeek;
 use HaoAi\Model\ModelLimitResolver;
 use HaoAi\Model\ProviderType;
 use HaoAi\Provider\AnthropicProvider;
@@ -27,7 +28,7 @@ final class Client
         string $apiKey = '',
         ?string $baseUrl = null,
         ?int $maxTokens = null,
-        bool $thinkingEnabled = false,
+        ?bool $thinkingEnabled = null,
         int $thinkingBudget = 10000,
         array $headers = [],
         ?HttpClientInterface $httpClient = null,
@@ -46,6 +47,11 @@ final class Client
 
             return;
         }
+        if (strtolower(trim($provider)) === 'deepseek') {
+            $baseUrl = DeepSeek::endpoint($baseUrl);
+            $provider = ProviderType::OPENAI_CHAT;
+            $thinkingEnabled ??= true;
+        }
         $this->type = ProviderType::normalizeExplicit($provider)
             ?? throw new \InvalidArgumentException('A provider name is required.');
         if ($oauthBearer && $this->type !== ProviderType::ANTHROPIC) {
@@ -56,7 +62,7 @@ final class Client
             'apiKey' => $apiKey,
             'model' => $model,
             'maxTokens' => $limits['max_tokens'],
-            'thinkingEnabled' => $thinkingEnabled,
+            'thinkingEnabled' => $thinkingEnabled ?? false,
             'thinkingBudget' => $thinkingBudget,
             'headers' => $headers,
             'httpClient' => $httpClient,
