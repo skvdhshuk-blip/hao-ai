@@ -20,5 +20,6 @@ final class ModelResponse
         public readonly string $model,
         public readonly array $message,
         public readonly ?string $id = null,
+        public readonly bool $usageReported = true,
     ) {}
 }

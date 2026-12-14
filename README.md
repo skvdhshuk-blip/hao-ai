@@ -3,7 +3,7 @@
 A PHP 8.1+ model client for Anthropic Messages, OpenAI Responses and Chat Completions compatible gateways. Use it for a single reply, a live stream, or the model half of a tool-calling application.
 
 ```bash
-composer require sk-wang/hao-ai:^0.1
+composer require sk-wang/hao-ai:^0.2
 ```
 
 ## One reply
@@ -57,13 +57,17 @@ $reply = $stream->getReturn();
 | Event | Value |
 | --- | --- |
 | `text_delta`, `thinking_delta` | `$event->text` contains the new fragment |
-| `tool_call` | `$event->toolCall` contains a completed call |
+| `tool_call` | `$event->toolCall` contains the completed arguments and any parsing error |
 | `usage` | `$event->usage` holds the counts for this request |
 | `final` | `$event->response` is the same response returned by the generator |
 
-`finishReason` includes `stop`, `tool_calls`, `length` and `cancelled`. Cancellation is cooperative. A cancelled reply can contain partial text. Discard that reply when building the next request. A stream that ends before a terminal event raises `HaoAi\Provider\ApiErrorException`. The built-in transports retry selected transient failures only before a content block or other committed response event.
+Since v0.2.0, content events include the provider block index in `blockIndex`. Each tool call is emitted once when its block closes. Concurrent calls can finish out of order. `$reply->toolCalls` retains the model's original order. Use early events for display, then validate and authorize tools from the completed response before executing side effects.
 
-`usage` exposes `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens` and `contextInputTokens`. The optional `estimatedCost` on the reply uses the bundled price table in USD. It is `null` when usage or a supported price is unavailable. Check your provider's invoice for actual charges.
+`finishReason` includes `stop`, `tool_calls`, `length` and `cancelled`. Cancellation is cooperative. A cancelled reply can contain partial text and excludes tool calls, even if an earlier event announced one. Discard that reply when building the next request.
+
+A provider must send a stop reason or a final `message_stop`. Either closes any remaining tool blocks. A stream that ends with only a usage update raises `HaoAi\Provider\ApiErrorException`. The built-in transports retry selected transient failures only before a content block or other committed response event.
+
+`usage` exposes `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens` and `contextInputTokens`. Check `$reply->usageReported` to distinguish missing usage from a reported zero. The optional `estimatedCost` on the reply uses the bundled price table in USD. It is `null` when usage or a supported price is unavailable. Check your provider's invoice for actual charges.
 
 ## Request a tool call
 

@@ -92,12 +92,9 @@ final class Client
             ? new ModelRequest([['role' => 'user', 'content' => $input]])
             : $input;
         $processor = new StreamProcessor();
-        $delta = null;
-        $processor->setOnTextDelta(static function (string $text) use (&$delta): void {
-            $delta = new ModelEvent('text_delta', $text);
-        });
-        $processor->setOnThinkingDelta(static function (string $text) use (&$delta): void {
-            $delta = new ModelEvent('thinking_delta', $text);
+        $pending = [];
+        $processor->setOnModelEvent(static function (ModelEvent $event) use (&$pending): void {
+            $pending[] = $event;
         });
 
         $cancelled = false;
@@ -113,10 +110,14 @@ final class Client
                     break;
                 }
                 $processor->processEvent($event);
-                if ($delta !== null) {
-                    yield $delta;
-                    $delta = null;
+                // One terminal frame can close several interleaved tool calls.
+                foreach ($pending as $part) {
+                    yield $part;
+                    if ($abort()) {
+                        break 2;
+                    }
                 }
+                $pending = [];
             }
         }
         if (! $abort() && ! $processor->hasFinalMessageEvent()) {
@@ -124,8 +125,15 @@ final class Client
         }
 
         $usage = Usage::fromArray($processor->getUsage());
+        $usageReported = $processor->getUsage() !== [];
         $model = $processor->getModel() ?: $this->model;
         $calls = $cancelled ? [] : array_values($processor->getIndexedToolCalls());
+        $message = $processor->toAssistantMessage();
+        if ($cancelled) {
+            $message['content'] = array_values(array_filter(
+                $message['content'], static fn (array $block) => $block['type'] !== 'tool_use',
+            ));
+        }
         $response = new ModelResponse(
             text: $processor->getAccumulatedText(),
             thinking: $processor->getAccumulatedThinking(),
@@ -137,14 +145,12 @@ final class Client
                 default => $processor->getStopReason(),
             },
             usage: $usage,
-            estimatedCost: $processor->getUsage() === [] ? null : $usage->estimatedCost($this->type, $model),
+            estimatedCost: $usageReported ? $usage->estimatedCost($this->type, $model) : null,
             model: $model,
-            message: $processor->toAssistantMessage(),
+            message: $message,
             id: $processor->getMessageId(),
+            usageReported: $usageReported,
         );
-        foreach ($calls as $call) {
-            yield new ModelEvent('tool_call', toolCall: $call);
-        }
         yield new ModelEvent('usage', usage: $usage);
         yield new ModelEvent('final', response: $response);
 

@@ -10,12 +10,36 @@ class StreamProcessor
     /** @param list<string> $preserveObjectInputs Tools requiring nested JSON object identity. */
     public function __construct(private readonly array $preserveObjectInputs = []) {}
 
-    /** @var callable(string):void|null */
-    private $onTextDelta = null;
+    /** @var array<string, \Closure(ModelEvent): void> */
+    private array $listeners = [];
+
+    private ?\Closure $onModelEvent = null;
+
+    /** @param callable(ModelEvent):void $cb Receives content events in completion order. */
+    public function setOnModelEvent(callable $cb): void
+    {
+        $this->onModelEvent = $cb(...);
+    }
 
     public function setOnTextDelta(callable $cb): void
     {
-        $this->onTextDelta = $cb;
+        $this->listeners['text_delta'] = static fn (ModelEvent $event) => $cb($event->text);
+    }
+
+    public function setOnThinkingDelta(callable $cb): void
+    {
+        $this->listeners['thinking_delta'] = static fn (ModelEvent $event) => $cb($event->text);
+    }
+
+    public function setOnToolBlockComplete(callable $cb): void
+    {
+        $this->listeners['tool_call'] = static fn (ModelEvent $event) => $cb($event->toolCall->toArray(), $event->blockIndex);
+    }
+
+    private function emit(ModelEvent $event): void
+    {
+        $this->onModelEvent?->__invoke($event);
+        ($this->listeners[$event->type] ?? null)?->__invoke($event);
     }
 
     /** Hard cap for one accumulated text/thinking stream (bytes). */
@@ -25,8 +49,6 @@ class StreamProcessor
     private array $contentBlocks = [];
 
     private ?string $stopReason = null;
-
-    private bool $sawMessageDelta = false;
 
     private bool $sawMessageStop = false;
 
@@ -38,14 +60,8 @@ class StreamProcessor
 
     private ?string $model = null;
 
-    /** @var callable|null Callback invoked when a tool_use block completes during streaming */
-    private $onToolBlockComplete = null;
-
-    /** @var array<int, bool> */
+    /** @var array<int, ToolCall> One immutable call per closed block, shared with replay. */
     private array $completedToolBlocks = [];
-
-    /** @var callable|null Callback for thinking delta display */
-    private $onThinkingDelta = null;
 
     private string $accumulatedThinking = '';
 
@@ -69,16 +85,6 @@ class StreamProcessor
         };
     }
 
-    public function setOnToolBlockComplete(callable $cb): void
-    {
-        $this->onToolBlockComplete = $cb;
-    }
-
-    public function setOnThinkingDelta(callable $cb): void
-    {
-        $this->onThinkingDelta = $cb;
-    }
-
     public function getAccumulatedThinking(): string
     {
         return $this->accumulatedThinking;
@@ -99,6 +105,9 @@ class StreamProcessor
     private function handleContentBlockStart(array $data): void
     {
         $index = $data['index'];
+        if (isset($this->completedToolBlocks[$index])) {
+            throw new ApiErrorException('A completed tool block cannot be replaced.', 'protocol_error');
+        }
         $block = $data['content_block'];
         $type = (string) ($block['type'] ?? '');
         $initialText = (string) ($block['text'] ?? $block['thinking'] ?? '');
@@ -125,11 +134,8 @@ class StreamProcessor
             'signature' => $block['signature'] ?? null,
         ];
 
-        if ($type === 'text' && $initialText !== '' && $this->onTextDelta !== null) {
-            ($this->onTextDelta)($initialText);
-        }
-        if ($type === 'thinking' && $initialText !== '' && $this->onThinkingDelta !== null) {
-            ($this->onThinkingDelta)($initialText);
+        if ($initialText !== '' && ($type === 'text' || $type === 'thinking')) {
+            $this->emit(new ModelEvent($type.'_delta', $initialText, blockIndex: $index));
         }
     }
 
@@ -169,10 +175,11 @@ class StreamProcessor
             $blockText = (string) ($this->contentBlocks[$index]['text'] ?? '');
             $this->appendBoundedChunk($blockText, $this->accumulatedText, $text, 'text');
             $this->contentBlocks[$index]['text'] = $blockText;
-            if ($this->onTextDelta !== null) {
-                ($this->onTextDelta)($text);
-            }
+            $this->emit(new ModelEvent('text_delta', $text, blockIndex: $index));
         } elseif ($type === 'tool_use' && ($delta['type'] ?? '') === 'input_json_delta') {
+            if (isset($this->completedToolBlocks[$index])) {
+                throw new ApiErrorException('A completed tool block cannot be changed.', 'protocol_error');
+            }
             // Providers can put complete arguments in the start block, but
             // Anthropic-style streams use an empty-object placeholder before
             // sending the real argument deltas. Keep the former when no delta
@@ -187,9 +194,7 @@ class StreamProcessor
             $blockText = (string) ($this->contentBlocks[$index]['text'] ?? '');
             $this->appendBoundedChunk($blockText, $this->accumulatedThinking, $thinking, 'thinking');
             $this->contentBlocks[$index]['text'] = $blockText;
-            if ($this->onThinkingDelta !== null) {
-                ($this->onThinkingDelta)($thinking);
-            }
+            $this->emit(new ModelEvent('thinking_delta', $thinking, blockIndex: $index));
         } elseif ($type === 'thinking' && ($delta['type'] ?? '') === 'signature_delta') {
             // The Anthropic API provides a signature for thinking blocks that MUST be
             // included when thinking blocks are passed back in subsequent turns.
@@ -200,22 +205,29 @@ class StreamProcessor
 
     private function handleMessageDelta(array $data): void
     {
-        $this->sawMessageDelta = true;
-        $this->stopReason = $data['delta']['stop_reason'] ?? null;
         if (isset($data['usage'])) {
             $this->usage = array_merge($this->usage, $data['usage']);
         }
 
-        if ($this->stopReason === 'tool_use') {
-            foreach (array_keys($this->contentBlocks) as $index) {
-                $this->completeToolBlock($index);
-            }
+        // Usage-only updates do not close an unfinished tool or end the reply.
+        if (isset($data['delta']['stop_reason'])) {
+            $this->stopReason = $data['delta']['stop_reason'];
+            $this->completeRemainingToolBlocks();
         }
     }
 
     private function handleMessageStop(): void
     {
         $this->sawMessageStop = true;
+        // Some compatible gateways send only the final message stop.
+        $this->completeRemainingToolBlocks();
+    }
+
+    private function completeRemainingToolBlocks(): void
+    {
+        foreach (array_keys($this->contentBlocks) as $index) {
+            $this->completeToolBlock($index);
+        }
     }
 
     private function handleContentBlockStop(array $data): void
@@ -230,7 +242,7 @@ class StreamProcessor
 
     private function completeToolBlock(int $index): void
     {
-        if (($this->completedToolBlocks[$index] ?? false) || ! isset($this->contentBlocks[$index])) {
+        if (isset($this->completedToolBlocks[$index]) || ! isset($this->contentBlocks[$index])) {
             return;
         }
 
@@ -239,21 +251,22 @@ class StreamProcessor
             return;
         }
 
-        $this->completedToolBlocks[$index] = true;
+        $call = $this->completedToolBlocks[$index] = $this->toolCall($index);
+        $this->emit(new ModelEvent('tool_call', toolCall: $call, blockIndex: $index));
+    }
 
-        if ($this->onToolBlockComplete !== null) {
-            $decodedInput = $this->decodeToolInput((string) ($block['input'] ?? ''), (string) ($block['name'] ?? ''));
-            ($this->onToolBlockComplete)(
-                [
-                    'id' => $block['id'],
-                    'name' => $block['name'],
-                    'input' => $decodedInput['input'],
-                    'raw_input' => $decodedInput['raw_input'],
-                    'input_json_error' => $decodedInput['input_json_error'],
-                ],
-                $index,
-            );
+    private function toolCall(int $index): ToolCall
+    {
+        if (isset($this->completedToolBlocks[$index])) {
+            return $this->completedToolBlocks[$index];
         }
+        $block = $this->contentBlocks[$index];
+        $decoded = $this->decodeToolInput($block['input'], (string) $block['name']);
+
+        return new ToolCall(
+            (string) $block['id'], (string) $block['name'], $decoded['input'],
+            $decoded['raw_input'], $decoded['input_json_error'],
+        );
     }
 
     private function handleError(array $data): void
@@ -313,14 +326,7 @@ class StreamProcessor
         $blocks = [];
         foreach ($this->contentBlocks as $index => $block) {
             if ($block['type'] === 'tool_use') {
-                $decodedInput = $this->decodeToolInput((string) ($block['input'] ?? ''), (string) ($block['name'] ?? ''));
-                $blocks[$index] = new ToolCall(
-                    id: (string) $block['id'],
-                    name: (string) $block['name'],
-                    input: $decodedInput['input'],
-                    rawInput: $decodedInput['raw_input'],
-                    inputError: $decodedInput['input_json_error'],
-                );
+                $blocks[$index] = $this->toolCall($index);
             }
         }
 
@@ -339,7 +345,7 @@ class StreamProcessor
 
     public function hasFinalMessageEvent(): bool
     {
-        return $this->sawMessageDelta || $this->sawMessageStop;
+        return $this->stopReason !== null || $this->sawMessageStop;
     }
 
     public function getMessageId(): ?string
@@ -360,16 +366,15 @@ class StreamProcessor
     public function toAssistantMessage(): array
     {
         $content = [];
-        foreach ($this->contentBlocks as $block) {
+        foreach ($this->contentBlocks as $index => $block) {
             if ($block['type'] === 'text') {
                 $content[] = ['type' => 'text', 'text' => $block['text']];
             } elseif ($block['type'] === 'tool_use') {
-                $decodedInput = $this->decodeToolInput((string) ($block['input'] ?? ''), (string) ($block['name'] ?? ''));
                 $content[] = [
                     'type' => 'tool_use',
                     'id' => $block['id'],
                     'name' => $block['name'],
-                    'input' => $decodedInput['input'],
+                    'input' => $this->toolCall($index)->input,
                 ];
             } elseif ($block['type'] === 'thinking') {
                 $thinking = [
@@ -391,7 +396,6 @@ class StreamProcessor
         $this->contentBlocks = [];
         $this->completedToolBlocks = [];
         $this->stopReason = null;
-        $this->sawMessageDelta = false;
         $this->sawMessageStop = false;
         $this->usage = [];
         $this->accumulatedText = '';

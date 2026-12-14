@@ -13,5 +13,6 @@ final class ModelEvent
         public readonly ?ToolCall $toolCall = null,
         public readonly ?Usage $usage = null,
         public readonly ?ModelResponse $response = null,
+        public readonly ?int $blockIndex = null,
     ) {}
 }
