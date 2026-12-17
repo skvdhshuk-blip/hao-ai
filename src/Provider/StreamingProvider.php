@@ -187,6 +187,9 @@ abstract class StreamingProvider implements ApiKeyAwareProvider
         if ($attempt >= $this->maxRetries) {
             return false;
         }
+        if ($e instanceof ApiErrorException && $e->getErrorType() === 'protocol_error') {
+            return false;
+        }
 
         return $e instanceof TransportExceptionInterface
             || ($e instanceof ApiErrorException && in_array($e->getErrorType(), [

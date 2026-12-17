@@ -211,6 +211,7 @@ class OpenAiChatProvider extends StreamingProvider
         $chunkCount = 0;
         $totalBytes = 0;
         stream_set_timeout($fp, max(1, (int) $this->streamPollTimeoutSeconds));
+        $dataLines = null;
 
         try {
             while (!feof($fp)) {
@@ -244,7 +245,7 @@ class OpenAiChatProvider extends StreamingProvider
                 }
 
                 foreach ($lineReader->push($data) as $line) {
-                    foreach ($this->processSseLine($line, $state, $onRawEvent) as $emitted) {
+                    foreach ($this->consumeSseLine($line, $dataLines, $state, $onRawEvent) as $emitted) {
                         if ($shouldAbort && $shouldAbort()) {
                             return;
                         }
@@ -274,10 +275,12 @@ class OpenAiChatProvider extends StreamingProvider
         }
 
         foreach ($lineReader->push('', true) as $line) {
-            foreach ($this->processSseLine($line, $state, $onRawEvent) as $emitted) {
+            foreach ($this->consumeSseLine($line, $dataLines, $state, $onRawEvent) as $emitted) {
                 yield $emitted;
             }
         }
+
+        yield from $this->consumeSseLine('', $dataLines, $state, $onRawEvent);
 
         // Emit deferred message_delta/stop if the server omitted a final
         // usage-only frame (some proxies stop after [DONE]).
@@ -293,14 +296,18 @@ class OpenAiChatProvider extends StreamingProvider
         ?callable $shouldAbort,
     ): \Generator {
         $state = new OpenAiChatTranslatorState();
+        $dataLines = null;
         $finished = yield from $this->streamHttp(
             rtrim($baseUrl, '/').'/v1/chat/completions',
             $this->buildRequestHeaders(),
             $payload,
-            fn (string $line): array => $this->processSseLine($line, $state, $onRawEvent),
+            function (string $line) use (&$dataLines, $state, $onRawEvent): array {
+                return $this->consumeSseLine($line, $dataLines, $state, $onRawEvent);
+            },
             $shouldAbort,
         );
         if ($finished) {
+            yield from $this->consumeSseLine('', $dataLines, $state, $onRawEvent);
             yield from $this->finalizeIfNeeded($state);
         }
     }
@@ -369,22 +376,40 @@ class OpenAiChatProvider extends StreamingProvider
      *
      * @return StreamEvent[]
      */
-    private function processSseLine(string $line, OpenAiChatTranslatorState $state, ?callable $onRawEvent): array
+    private function consumeSseLine(
+        string $line,
+        ?string &$dataLines,
+        OpenAiChatTranslatorState $state,
+        ?callable $onRawEvent,
+    ): array {
+        if ($state->sawDone) {
+            return [];
+        }
+        if ($line === '' && $dataLines !== null) {
+            $raw = $dataLines;
+            $dataLines = null;
+
+            return $this->processSseEvent($raw, $state, $onRawEvent);
+        }
+        if ($line === 'data' || str_starts_with($line, 'data:')) {
+            $data = substr($line, str_starts_with($line, 'data: ') ? 6 : 5);
+            $separator = $dataLines === null ? '' : "\n";
+            if (strlen($dataLines ?? '') + strlen($separator) + strlen($data) > self::MAX_SSE_LINE_BYTES) {
+                throw new ApiErrorException('Streaming SSE event exceeded the configured size limit.', 'protocol_error');
+            }
+            $dataLines .= $separator.$data;
+        }
+
+        return [];
+    }
+
+    /** @return StreamEvent[] */
+    private function processSseEvent(string $raw, OpenAiChatTranslatorState $state, ?callable $onRawEvent): array
     {
-        if ($line === '' || ! str_starts_with($line, 'data:')) {
+        if (trim($raw) === '') {
             return [];
         }
-
-        $raw = substr($line, 5);
-        if (str_starts_with($raw, ' ')) {
-            $raw = substr($raw, 1);
-        }
-        $raw = trim($raw);
-
-        if ($raw === '') {
-            return [];
-        }
-        if ($raw === '[DONE]') {
+        if (trim($raw) === '[DONE]') {
             $state->sawDone = true;
 
             return [];
