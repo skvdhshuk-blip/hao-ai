@@ -63,11 +63,29 @@ trait ChatMessageTranslator
                     $parts[] = ['type' => 'image_url', 'image_url' => ['url' => $url]];
                 }
             } elseif ($type === 'tool_result') {
+                $rawContent = $block['content'] ?? '';
+                $attachedImages = [];
+                if (is_array($rawContent)) {
+                    foreach ($rawContent as $item) {
+                        if (is_array($item) && ($item['type'] ?? '') === 'image') {
+                            $url = $this->imageBlockToDataUri($item);
+                            if ($url !== null) {
+                                $attachedImages[] = ['type' => 'image_url', 'image_url' => ['url' => $url]];
+                            }
+                        }
+                    }
+                }
                 $trailingToolResults[] = [
                     'role' => 'tool',
                     'tool_call_id' => (string) ($block['tool_use_id'] ?? ''),
-                    'content' => $this->stringifyToolResultContent($block['content'] ?? ''),
+                    'content' => $this->stringifyToolResultContent($rawContent),
                 ];
+                if ($attachedImages !== []) {
+                    if ($parts === []) {
+                        $parts[] = ['type' => 'text', 'text' => 'Image(s) returned by the preceding tool result:'];
+                    }
+                    array_push($parts, ...$attachedImages);
+                }
             }
         }
 
@@ -199,7 +217,7 @@ trait ChatMessageTranslator
             if (($block['type'] ?? '') === 'text' && is_string($block['text'] ?? null)) {
                 $parts[] = $block['text'];
             } elseif (($block['type'] ?? '') === 'image') {
-                $parts[] = '[image omitted]';
+                $parts[] = $this->imageBlockToDataUri($block) !== null ? '[image attached below]' : '[image omitted]';
             }
         }
 

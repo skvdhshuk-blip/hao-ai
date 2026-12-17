@@ -254,6 +254,16 @@ final class ModelCatalog
                 source: 'family',
             );
         }
+        if (str_starts_with($normalized, 'minimax-m')) {
+            return new ModelCapabilities(
+                model: $normalized,
+                contextWindow: 200_000,
+                maxOutputTokens: 16_384,
+                supportsImages: true,
+                supportsTools: true,
+                source: 'family',
+            );
+        }
 
         return null;
     }

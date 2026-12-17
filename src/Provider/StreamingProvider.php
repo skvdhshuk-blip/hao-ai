@@ -193,7 +193,7 @@ abstract class StreamingProvider implements ApiKeyAwareProvider
 
         return $e instanceof TransportExceptionInterface
             || ($e instanceof ApiErrorException && in_array($e->getErrorType(), [
-                'rate_limit_exceeded', 'rate_limit_error', 'server_error', 'api_error', 'stream_timeout',
+                'rate_limit_exceeded', 'rate_limit_error', 'server_error', 'api_error', 'stream_timeout', 'transport_error',
             ], true));
     }
 

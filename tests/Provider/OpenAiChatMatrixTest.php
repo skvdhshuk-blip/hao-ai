@@ -128,4 +128,65 @@ class OpenAiChatMatrixTest extends ProviderMatrixContract
             $events,
         ), true));
     }
+
+    public function test_tool_result_images_are_attached_in_trailing_user_message(): void
+    {
+        $captured = null;
+        $provider = $this->createMockProviderMulti(new MockHttpClient(
+            static function (string $method, string $url, array $options) use (&$captured): MockResponse {
+                $captured = json_decode((string) ($options['body'] ?? ''), true, 512, JSON_THROW_ON_ERROR);
+
+                return new MockResponse(["data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"]);
+            },
+        ));
+        iterator_to_array($provider->streamMessages([], [[
+            'role' => 'user',
+            'content' => [[
+                'type' => 'tool_result',
+                'tool_use_id' => 'call_1',
+                'content' => [
+                    ['type' => 'text', 'text' => 'Image: /tmp/a.png'],
+                    ['type' => 'image', 'source' => ['type' => 'base64', 'media_type' => 'image/png', 'data' => 'iVBORw0KGgo=']],
+                ],
+            ]],
+        ]], []), false);
+
+        $this->assertIsArray($captured);
+        $this->assertSame('tool', $captured['messages'][0]['role']);
+        $this->assertStringContainsString('[image attached below]', $captured['messages'][0]['content']);
+        $this->assertSame('user', $captured['messages'][1]['role']);
+        $this->assertSame('image_url', $captured['messages'][1]['content'][1]['type']);
+        $this->assertSame('data:image/png;base64,iVBORw0KGgo=', $captured['messages'][1]['content'][1]['image_url']['url']);
+    }
+
+    public function test_native_stream_open_failure_includes_redacted_reason_and_retries_before_commit(): void
+    {
+        $provider = new class(
+            apiKey: 'secret-key-xyz',
+            model: 'gpt-4o-mini',
+            baseUrl: 'https://user:pass@127.0.0.1:1/secret/path?token=secret-key-xyz',
+        ) extends OpenAiChatProvider {
+            public int $retries = 0;
+
+            protected function getRetryDelay(int $attempt, \Throwable $e): float
+            {
+                $this->retries++;
+
+                return 0.0;
+            }
+        };
+        (new \ReflectionObject($provider))->getProperty('maxRetries')->setValue($provider, 2);
+
+        try {
+            iterator_to_array($provider->streamMessages([], [['role' => 'user', 'content' => 'hi']], []));
+            $this->fail('Expected transport error.');
+        } catch (ApiErrorException $error) {
+            $this->assertSame(1, $provider->retries);
+            $this->assertSame('transport_error', $error->getErrorType());
+            $this->assertStringContainsString('https://127.0.0.1:1:', $error->getMessage());
+            $this->assertStringNotContainsString('secret-key-xyz', $error->getMessage());
+            $this->assertStringNotContainsString('user:pass', $error->getMessage());
+            $this->assertStringNotContainsString('/secret/path', $error->getMessage());
+        }
+    }
 }

@@ -183,10 +183,34 @@ class OpenAiChatProvider extends StreamingProvider
             return;
         }
 
-        $fp = @fopen($url, 'r', false, $ctx);
+        $lastError = null;
+        set_error_handler(static function (int $severity, string $message) use (&$lastError): bool {
+            $lastError = $message;
+
+            return true;
+        });
+        try {
+            $fp = fopen($url, 'r', false, $ctx);
+        } finally {
+            restore_error_handler();
+        }
         if ($fp === false) {
+            $origin = EndpointRedactor::origin($url);
+            $detail = '';
+            if (is_string($lastError) && trim($lastError) !== '') {
+                $cleaned = preg_replace('/^fopen\([^)]*\):\s*/i', '', trim($lastError)) ?? trim($lastError);
+                $secrets = array_values(array_filter([$this->resolveApiKey()], static fn (string $v): bool => $v !== ''));
+                if ($secrets !== []) {
+                    $cleaned = str_replace($secrets, '[redacted]', $cleaned);
+                }
+                $cleaned = str_replace([$url, $baseUrl], $origin, $cleaned);
+                $cleaned = preg_replace('/\s+/', ' ', trim($cleaned)) ?? trim($cleaned);
+                if ($cleaned !== '') {
+                    $detail = ': '.$cleaned;
+                }
+            }
             throw new ApiErrorException(
-                'Failed to open stream to '.EndpointRedactor::origin($url).'.',
+                'Failed to open stream to '.$origin.$detail.'.',
                 'transport_error',
             );
         }

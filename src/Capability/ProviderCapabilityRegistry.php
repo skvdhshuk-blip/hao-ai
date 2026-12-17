@@ -80,7 +80,7 @@ final class ProviderCapabilityRegistry
                     ],
                 ],
                 modelRules: [[
-                    'pattern' => '/^(?:o[134](?:-|$)|gpt-5(?:[.\-]|$))/i',
+                    'pattern' => '/^(?:o[134](?:-|$)|gpt-[56](?:[.\-]|$))/i',
                     'label' => 'openai-reasoning-model',
                     'capabilities' => [self::THINKING => CapabilityStatus::Supported],
                 ]],
@@ -99,7 +99,7 @@ final class ProviderCapabilityRegistry
                     ],
                 ],
                 modelRules: [[
-                    'pattern' => '/^(?:deepseek-(?:r1|reasoner|flash|v4-flash|v4-pro)|o[134](?:-|$)|gpt-5(?:[.\-]|$)|.*reasoning.*)/i',
+                    'pattern' => '/^(?:deepseek-(?:r1|reasoner|flash|v4-flash|v4-pro)|minimax-m[2-9](?:[.\-]|$)|o[134](?:-|$)|gpt-[56](?:[.\-]|$)|.*reasoning.*)/i',
                     'label' => 'chat-reasoning-model',
                     'capabilities' => [self::THINKING => CapabilityStatus::Supported],
                 ]],

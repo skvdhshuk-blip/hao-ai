@@ -504,7 +504,7 @@ class OpenAiProvider extends StreamingProvider
                     $input[] = [
                         'type' => 'function_call_output',
                         'call_id' => (string) ($block['tool_use_id'] ?? ''),
-                        'output' => $this->stringifyToolResultContent($block['content'] ?? ''),
+                        'output' => $this->translateToolResultContent($block['content'] ?? ''),
                     ];
                 } elseif ($blockType === 'tool_use') {
                     if ($textParts !== []) {
@@ -582,6 +582,36 @@ class OpenAiProvider extends StreamingProvider
         return implode("\n\n", $parts);
     }
 
+    /** @return string|array<int, array<string, mixed>> */
+    private function translateToolResultContent(mixed $content): string|array
+    {
+        if (! is_array($content)) {
+            return $this->stringifyToolResultContent($content);
+        }
+
+        $items = [];
+        $hasImage = false;
+        foreach ($content as $block) {
+            if (! is_array($block)) {
+                continue;
+            }
+            $type = $block['type'] ?? '';
+            if ($type === 'text' && is_string($block['text'] ?? null)) {
+                if ($block['text'] !== '') {
+                    $items[] = ['type' => 'input_text', 'text' => $block['text']];
+                }
+            } elseif ($type === 'image') {
+                $imageUrl = $this->imageBlockToDataUri($block);
+                if ($imageUrl !== null) {
+                    $hasImage = true;
+                    $items[] = ['type' => 'input_image', 'image_url' => $imageUrl];
+                }
+            }
+        }
+
+        return $hasImage ? $items : $this->stringifyToolResultContent($content);
+    }
+
     private function stringifyToolResultContent(mixed $content): string
     {
         if (is_string($content)) {
@@ -633,8 +663,12 @@ class OpenAiProvider extends StreamingProvider
             return [];
         }
 
-        $input = (int) ($usage['input_tokens'] ?? $usage['prompt_tokens'] ?? 0);
+        $contextInput = (int) ($usage['input_tokens'] ?? $usage['prompt_tokens'] ?? 0);
         $output = (int) ($usage['output_tokens'] ?? $usage['completion_tokens'] ?? 0);
+        $cacheRead = (int) ($usage['input_tokens_details']['cached_tokens']
+            ?? $usage['prompt_tokens_details']['cached_tokens']
+            ?? 0);
+        $input = max(0, $contextInput - $cacheRead);
         $reasoning = (int) ($usage['reasoning_tokens'] ?? ($usage['output_tokens_details']['reasoning_tokens'] ?? 0));
 
         $mapped = [
@@ -644,6 +678,10 @@ class OpenAiProvider extends StreamingProvider
 
         if ($reasoning > 0) {
             $mapped['thinking_tokens'] = $reasoning;
+        }
+        if ($cacheRead > 0) {
+            $mapped['context_input_tokens'] = $contextInput;
+            $mapped['cache_read_input_tokens'] = $cacheRead;
         }
 
         return $mapped;
