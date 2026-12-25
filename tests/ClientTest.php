@@ -24,6 +24,38 @@ final class ClientTest extends TestCase
         yield ['openai', 'openai-responses'];
         yield ['openai_chat', 'openai-chat'];
         yield ['deepseek', 'openai-chat'];
+        yield ['gemini', 'gemini'];
+    }
+
+    public function test_gemini_preserves_thought_signature_across_multi_turn_tool_call(): void
+    {
+        $responses = [
+            $this->fixture('gemini', 'tool-call'),
+            $this->fixture('gemini', 'text-only'),
+        ];
+        $client = new Client('gemini', 'gemini-2.5-flash', 'gem-test', httpClient: new MockHttpClient($responses));
+        $tools = [['name' => 'get_time', 'description' => 'Clock', 'input_schema' => ['type' => 'object']]];
+        $messages = [['role' => 'user', 'content' => 'What time is it?']];
+        $reply1 = $client->complete(new ModelRequest($messages, tools: $tools));
+        self::assertSame('sig-call-01', $reply1->message['content'][0]['thought_signature']);
+
+        $messages[] = $reply1->message;
+        $messages[] = ['role' => 'user', 'content' => [
+            ['type' => 'tool_result', 'tool_use_id' => 'call_01', 'content' => '14:00'],
+        ]];
+        $reply2 = $client->complete(new ModelRequest($messages, tools: $tools));
+        self::assertSame('hi', $reply2->text);
+
+        $second = $responses[1];
+        self::assertSame(
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse',
+            $second->getRequestUrl(),
+        );
+        self::assertContains('x-goog-api-key: gem-test', $second->getRequestOptions()['headers']);
+        $payload = json_decode($second->getRequestOptions()['body'], true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('sig-call-01', $payload['contents'][1]['parts'][0]['thoughtSignature']);
+        self::assertSame('get_time', $payload['contents'][2]['parts'][0]['functionResponse']['name']);
+        self::assertSame('call_01', $payload['contents'][2]['parts'][0]['functionResponse']['id']);
     }
 
     public function test_deepseek_preserves_reasoning_across_tool_and_plain_turns_only_when_needed(): void

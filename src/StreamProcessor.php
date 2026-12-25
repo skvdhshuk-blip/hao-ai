@@ -132,6 +132,9 @@ class StreamProcessor
             'input' => $initialToolInput,
             'input_from_start' => $initialToolInput !== '',
             'signature' => $block['signature'] ?? null,
+            'thought_signature' => is_string($block['thought_signature'] ?? null) && $block['thought_signature'] !== ''
+                ? $block['thought_signature']
+                : null,
         ];
 
         if ($initialText !== '' && ($type === 'text' || $type === 'thinking')) {
@@ -200,6 +203,12 @@ class StreamProcessor
             // included when thinking blocks are passed back in subsequent turns.
             // Without it, the API rejects the conversation history.
             $this->contentBlocks[$index]['signature'] .= (string) ($delta['signature'] ?? '');
+        } elseif (($delta['type'] ?? '') === 'thought_signature_delta'
+            && in_array($type, ['text', 'thinking', 'tool_use'], true)) {
+            $sig = $delta['thought_signature'] ?? null;
+            if (is_string($sig) && $sig !== '') {
+                $this->contentBlocks[$index]['thought_signature'] = $sig;
+            }
         }
     }
 
@@ -368,14 +377,22 @@ class StreamProcessor
         $content = [];
         foreach ($this->contentBlocks as $index => $block) {
             if ($block['type'] === 'text') {
-                $content[] = ['type' => 'text', 'text' => $block['text']];
+                $textBlock = ['type' => 'text', 'text' => $block['text']];
+                if (($block['thought_signature'] ?? null) !== null) {
+                    $textBlock['thought_signature'] = $block['thought_signature'];
+                }
+                $content[] = $textBlock;
             } elseif ($block['type'] === 'tool_use') {
-                $content[] = [
+                $toolUseBlock = [
                     'type' => 'tool_use',
                     'id' => $block['id'],
                     'name' => $block['name'],
                     'input' => $this->toolCall($index)->input,
                 ];
+                if (($block['thought_signature'] ?? null) !== null) {
+                    $toolUseBlock['thought_signature'] = $block['thought_signature'];
+                }
+                $content[] = $toolUseBlock;
             } elseif ($block['type'] === 'thinking') {
                 $thinking = [
                     'type' => 'thinking',
@@ -383,6 +400,9 @@ class StreamProcessor
                 ];
                 if ($block['signature'] !== null) {
                     $thinking['signature'] = $block['signature'];
+                }
+                if (($block['thought_signature'] ?? null) !== null) {
+                    $thinking['thought_signature'] = $block['thought_signature'];
                 }
                 $content[] = $thinking;
             }

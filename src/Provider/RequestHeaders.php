@@ -9,7 +9,7 @@ namespace HaoAi\Provider;
  * `Editor-Version` / `Copilot-Integration-Id`) that are merged into every
  * provider request. Custom values win over the provider's hardcoded
  * defaults for the same header name (user sovereignty), except
- * authentication headers (`Authorization`, `x-api-key`), which always stay
+ * authentication headers (`Authorization`, `x-api-key`, `x-goog-api-key`), which always stay
  * under the provider's auth logic so a custom header can never silently
  * replace or bypass credentials.
  *
@@ -18,7 +18,7 @@ namespace HaoAi\Provider;
 final class RequestHeaders
 {
     /** Header names (lowercased) that custom headers can never override. */
-    private const PROTECTED = ['authorization' => true, 'x-api-key' => true];
+    private const PROTECTED = ['authorization' => true, 'x-api-key' => true, 'x-goog-api-key' => true];
 
     /**
      * Filter a raw user-supplied map down to valid string => string header

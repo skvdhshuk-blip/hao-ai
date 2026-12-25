@@ -15,6 +15,8 @@ final class ProviderType
 
     public const OPENAI_CHAT = 'openai_chat';
 
+    public const GEMINI = 'gemini';
+
     /**
      * Normalize an explicit provider type.
      *
@@ -56,9 +58,10 @@ final class ProviderType
             'anthropic' => self::ANTHROPIC,
             'openai', 'openai_responses', 'responses' => self::OPENAI,
             'openai_chat', 'openai_chat_completions', 'chat_completions' => self::OPENAI_CHAT,
+            'gemini', 'google', 'google_gemini' => self::GEMINI,
             default => throw new \InvalidArgumentException(
                 'Unsupported provider type: '.($displayValue ?? $value).'. '
-                .'Expected anthropic, openai, or openai_chat.',
+                .'Expected anthropic, openai, openai_chat, or gemini.',
             ),
         };
     }

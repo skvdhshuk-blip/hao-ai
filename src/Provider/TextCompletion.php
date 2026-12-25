@@ -38,8 +38,32 @@ final class TextCompletion
             } else {
                 $headers['x-api-key'] = $key;
             }
+        } elseif ($type === ProviderType::GEMINI) {
+            $headers['x-goog-api-key'] = $key;
         } else {
             $headers['authorization'] = 'Bearer '.$key;
+        }
+        $http = $this->httpClient ?? HttpClient::create(['timeout' => $this->timeoutSeconds]);
+        if ($type === ProviderType::GEMINI) {
+            $payload = [
+                'contents' => [['role' => 'user', 'parts' => [['text' => $userPrompt]]]],
+                'generationConfig' => ['maxOutputTokens' => $maxOutputTokens],
+            ];
+            if ($systemPrompt !== '') {
+                $payload['systemInstruction'] = ['parts' => [['text' => $systemPrompt]]];
+            }
+            $body = $http->request('POST', GeminiProvider::endpointUrl($settings->getBaseUrl(), $model, false), [
+                'headers' => RequestHeaders::mergeCustom($headers, RequestHeaders::sanitize($settings->getHeaders())),
+                'json' => $payload,
+            ])->toArray();
+            $chunks = [];
+            foreach ($body['candidates'][0]['content']['parts'] ?? [] as $part) {
+                if (is_array($part) && empty($part['thought']) && is_string($part['text'] ?? null)) {
+                    $chunks[] = $part['text'];
+                }
+            }
+
+            return $this->text(implode('', $chunks));
         }
         [$path, $payload] = match ($type) {
             ProviderType::OPENAI => ['/v1/responses', [
@@ -66,7 +90,6 @@ final class TextCompletion
         if ($type === ProviderType::OPENAI_CHAT && DeepSeek::isOfficial($settings->getBaseUrl())) {
             $payload['thinking'] = ['type' => 'disabled'];
         }
-        $http = $this->httpClient ?? HttpClient::create(['timeout' => $this->timeoutSeconds]);
         $body = $http->request('POST', rtrim($settings->getBaseUrl(), '/').$path, [
             'headers' => RequestHeaders::mergeCustom($headers, RequestHeaders::sanitize($settings->getHeaders())),
             'json' => ['model' => $model] + $payload,

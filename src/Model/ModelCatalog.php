@@ -87,6 +87,7 @@ final class ModelCatalog
         'kimi-for-coding' => ['context' => 262_144, 'max_output' => 32_768, 'images' => false, 'tools' => true, 'strict' => false],
         'gemini-2.5-pro' => ['context' => 1_048_576, 'max_output' => 65_536, 'images' => true, 'tools' => true, 'strict' => false],
         'gemini-2.5-flash' => ['context' => 1_048_576, 'max_output' => 65_536, 'images' => true, 'tools' => true, 'strict' => false],
+        'gemini-2.5-flash-lite' => ['context' => 1_048_576, 'max_output' => 65_536, 'images' => true, 'tools' => true, 'strict' => false],
     ];
 
     /**
@@ -178,6 +179,9 @@ final class ModelCatalog
     public static function capabilitiesFor(string $providerType, string $model): ?ModelCapabilities
     {
         $normalized = strtolower(trim($model));
+        if (str_starts_with($normalized, 'models/')) {
+            $normalized = substr($normalized, 7);
+        }
         if ($normalized === '') {
             return null;
         }

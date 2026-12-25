@@ -122,7 +122,7 @@ class AnthropicProvider extends StreamingProvider
             'model' => $this->resolveModel(),
             'max_tokens' => $this->resolveMaxTokens(),
             'system' => $systemPrompt,
-            'messages' => $messages,
+            'messages' => $this->stripForeignThoughtSignatures($messages),
             'stream' => true,
         ];
 
@@ -285,6 +285,29 @@ class AnthropicProvider extends StreamingProvider
     private function isZaiAnthropicEndpoint(string $baseUrl): bool
     {
         return str_contains(strtolower(trim($baseUrl)), 'api.z.ai/api/anthropic');
+    }
+
+    /**
+     * Remove Gemini-specific thought_signature metadata when replaying
+     * cross-provider conversation history to Anthropic.
+     *
+     * @param array<int, array<string, mixed>> $messages
+     * @return array<int, array<string, mixed>>
+     */
+    private function stripForeignThoughtSignatures(array $messages): array
+    {
+        foreach ($messages as $messageIndex => $message) {
+            if (($message['role'] ?? null) !== 'assistant' || ! is_array($message['content'] ?? null)) {
+                continue;
+            }
+            foreach ($message['content'] as $blockIndex => $block) {
+                if (is_array($block) && array_key_exists('thought_signature', $block)) {
+                    unset($messages[$messageIndex]['content'][$blockIndex]['thought_signature']);
+                }
+            }
+        }
+
+        return $messages;
     }
 
     protected function shouldRetry(\Throwable $e, int $attempt): bool

@@ -9,6 +9,7 @@ use HaoAi\Model\ModelLimitResolver;
 use HaoAi\Model\ProviderType;
 use HaoAi\Provider\AnthropicProvider;
 use HaoAi\Provider\ApiErrorException;
+use HaoAi\Provider\GeminiProvider;
 use HaoAi\Provider\LlmProvider;
 use HaoAi\Provider\OpenAiChatProvider;
 use HaoAi\Provider\OpenAiProvider;
@@ -75,6 +76,7 @@ final class Client
             ProviderType::ANTHROPIC => new AnthropicProvider(...$options, oauthBearer: $oauthBearer),
             ProviderType::OPENAI => new OpenAiProvider(...$options),
             ProviderType::OPENAI_CHAT => new OpenAiChatProvider(...$options),
+            ProviderType::GEMINI => new GeminiProvider(...$options),
         };
     }
 

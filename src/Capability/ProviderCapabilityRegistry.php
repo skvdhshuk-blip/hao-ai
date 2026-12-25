@@ -8,7 +8,7 @@ use HaoAi\Model\ProviderType;
 use HaoAi\Model\ResolvedProviderConfig;
 
 /**
- * Canonical capability matrix for the three supported provider wire formats.
+ * Canonical capability matrix for the supported provider wire formats.
  *
  * @internal
  */
@@ -106,6 +106,25 @@ final class ProviderCapabilityRegistry
                 endpointRules: [[
                     'pattern' => '#^https://api\.openai\.com(?:/|$)#i',
                     'label' => 'api.openai.com',
+                    'capabilities' => [self::STREAMING => CapabilityStatus::Supported],
+                ]],
+            ),
+            new ProviderCapabilityProfile(
+                providerType: ProviderType::GEMINI,
+                providerCapabilities: $common + [
+                    self::OAUTH_BEARER => [
+                        'status' => CapabilityStatus::Unsupported,
+                        'reason' => 'OAuth bearer mode is implemented only by the Anthropic wire adapter.',
+                    ],
+                ],
+                modelRules: [[
+                    'pattern' => '/^(?:models\/)?gemini-(?:2\.5|[3-9])(?:\.|-|$)/i',
+                    'label' => 'gemini-thinking-model',
+                    'capabilities' => [self::THINKING => CapabilityStatus::Supported],
+                ]],
+                endpointRules: [[
+                    'pattern' => '#^https://generativelanguage\.googleapis\.com(?:/|$)#i',
+                    'label' => 'generativelanguage.googleapis.com',
                     'capabilities' => [self::STREAMING => CapabilityStatus::Supported],
                 ]],
             ),

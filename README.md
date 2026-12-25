@@ -1,6 +1,6 @@
 # hao-ai
 
-A PHP 8.1+ model client for Anthropic Messages, OpenAI Responses and Chat Completions compatible gateways. Use it for a single reply, a live stream, or the model half of a tool-calling application.
+A PHP 8.1+ model client for Anthropic Messages, OpenAI Responses, Chat Completions compatible gateways, and the native Google Gemini REST API. Use it for a single reply, a live stream, or the model half of a tool-calling application.
 
 ```bash
 composer require sk-wang/hao-ai:^0.2
@@ -35,6 +35,7 @@ echo $reply->usage->outputTokens, ' output tokens', PHP_EOL;
 | `openai` | `/v1/responses` | `OPENAI_API_KEY` |
 | `deepseek` | `/v1/chat/completions` at `https://api.deepseek.com` | `DEEPSEEK_API_KEY` |
 | `openai_chat` | `/v1/chat/completions` | The key for your chosen gateway |
+| `gemini` | `/v1beta/models/{model}:streamGenerateContent?alt=sse` at `https://generativelanguage.googleapis.com` | `GEMINI_API_KEY` |
 
 For a gateway pass its base URL without the endpoint suffix. Use a key scoped to that endpoint. Custom `headers` cannot replace the authentication headers. The client reads no settings files.
 
@@ -118,7 +119,7 @@ Tool execution belongs to the application. Each call carries `id`, `name`, `inpu
 
 ## Provider integration
 
-A custom transport can implement `HaoAi\Provider\LlmProvider` and be passed as the `provider` argument. It owns its own credentials. The low-level contract uses system blocks, user and assistant messages, tool schemas and normalized `StreamEvent` instances. The three built-in adapters share bounded SSE parsing, cancellation, rate-limit headers and retry handling. Chat Completions uses PHP's native HTTP stream by default for chunked gateways. Inject a Symfony HTTP client for a custom transport or testing.
+A custom transport can implement `HaoAi\Provider\LlmProvider` and be passed as the `provider` argument. It owns its own credentials. The low-level contract uses system blocks, user and assistant messages, tool schemas and normalized `StreamEvent` instances. The four built-in adapters share bounded SSE parsing, cancellation, rate-limit headers and retry handling. Chat Completions uses PHP's native HTTP stream by default for chunked gateways. Inject a Symfony HTTP client for a custom transport or testing.
 
 ## Try it locally
 

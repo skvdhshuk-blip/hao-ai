@@ -6,6 +6,7 @@ namespace HaoAi\Tests\Provider;
 
 use HaoAi\Provider\AnthropicProvider;
 use HaoAi\Provider\ApiErrorException;
+use HaoAi\Provider\GeminiProvider;
 use HaoAi\Provider\LlmProvider;
 use HaoAi\Provider\OpenAiChatProvider;
 use HaoAi\Provider\OpenAiProvider;
@@ -48,9 +49,10 @@ final class ProviderFaultConformanceTest extends TestCase
 
         $this->assertGreaterThanOrEqual(20, count($cases));
         $this->assertCount(count($cases), array_unique($fixtureNames));
-        $this->assertSame(['anthropic', 'openai', 'openai_chat'], $providers);
+        $this->assertSame(['anthropic', 'gemini', 'openai', 'openai_chat'], $providers);
         $this->assertSame($faultKindsByProvider['anthropic'], $faultKindsByProvider['openai']);
         $this->assertSame($faultKindsByProvider['anthropic'], $faultKindsByProvider['openai_chat']);
+        $this->assertSame($faultKindsByProvider['anthropic'], $faultKindsByProvider['gemini']);
     }
 
     /** @param array<string, mixed> $fixture */
@@ -134,6 +136,14 @@ final class ProviderFaultConformanceTest extends TestCase
                 streamPollTimeoutSeconds: 0.01,
                 timeProvider: $timeProvider,
             ),
+            'gemini' => new GeminiProvider(
+                apiKey: 'test-key',
+                model: 'gemini-2.5-flash',
+                httpClient: $client,
+                idleTimeoutSeconds: 1,
+                streamPollTimeoutSeconds: 0.01,
+                timeProvider: $timeProvider,
+            ),
             default => throw new \RuntimeException("Unknown fixture provider: {$fixture['provider']}"),
         };
     }
@@ -179,6 +189,7 @@ final class ProviderFaultConformanceTest extends TestCase
             'anthropic' => "event: error\ndata: {$error}\n\n",
             'openai' => "event: error\ndata: {$error}\n\n",
             'openai_chat' => "data: {$error}\n\n",
+            'gemini' => "data: {$error}\n\n",
             default => throw new \RuntimeException("Unknown fixture provider: {$fixture['provider']}"),
         };
     }
@@ -189,6 +200,7 @@ final class ProviderFaultConformanceTest extends TestCase
             'anthropic' => "event: message_start\ndata: {not-json}\n\n",
             'openai' => "event: response.created\ndata: {not-json}\n\n",
             'openai_chat' => "data: {not-json}\n\n",
+            'gemini' => "data: {not-json}\n\n",
             default => throw new \RuntimeException("Unknown fixture provider: {$provider}"),
         };
     }
@@ -199,6 +211,7 @@ final class ProviderFaultConformanceTest extends TestCase
             'anthropic' => "event: message_start\ndata: []\n\n",
             'openai' => "event: response.created\ndata: []\n\n",
             'openai_chat' => "data: []\n\n",
+            'gemini' => "data: []\n\n",
             default => throw new \RuntimeException("Unknown fixture provider: {$provider}"),
         };
     }

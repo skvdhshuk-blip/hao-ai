@@ -2,12 +2,13 @@
     "$schema": "https://getcomposer.org/schema.json",
     "name": "sk-wang/hao-ai",
     "type": "library",
-    "description": "Streaming model client for Anthropic, OpenAI Responses and Chat Completions in PHP.",
+    "description": "Streaming model client for Anthropic, OpenAI Responses, Chat Completions, and Google Gemini in PHP.",
     "keywords": [
         "ai",
         "llm",
         "anthropic",
         "openai",
+        "gemini",
         "streaming"
     ],
     "homepage": "https://github.com/skvdhshuk-blip/hao-ai",
